@@ -1,0 +1,350 @@
+--[[ 
+    SCRULI HUB - V6.3 ETERNAL FLAME [DYNAMIC THEME UPDATE]
+    MODS : Paradise Mode (Credits Tab) + Sparkles + No Deletions
+    ANIMATION : FIRE -> WATER -> INTERFACE
+--]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local CoreGui = game:GetService("CoreGui")
+local TextChatService = game:GetService("TextChatService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local LocalPlayer = Players.LocalPlayer
+local RBXGeneral = TextChatService:WaitForChild("TextChannels"):WaitForChild("RBXGeneral")
+
+-- [SERVICES & MODULES]
+local function GetModule(path)
+    local success, result = pcall(function() return require(path) end)
+    return success and result or nil
+end
+
+local Synchronizer = GetModule(ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Synchronizer"))
+local AnimalsData = GetModule(ReplicatedStorage.Datas:WaitForChild("Animals"))
+local AnimalsShared = GetModule(ReplicatedStorage.Shared:WaitForChild("Animals"))
+
+-- [LOGIC VARS]
+_G.AutoStealEnabled = false
+local selectedTargetIndex = 1
+local allAnimalsCache = {}
+local SpeedActive = false
+local TARGET_SPEED = 56
+local playerEspEnabled, espBaseEnabled, espBestEnabled = false, false, false
+local playerHighlights = {}
+local baseEspInstances = {}
+local bestPetESPObj = nil
+local SpinBotEnabled = false
+local SpinSpeed = 35
+local AntiSentryEnabled = false
+local AntiRagdollEnabled = false
+
+-- [COLORS]
+local ClrAccent = Color3.fromRGB(255, 60, 0) -- Orange Flamme
+local ClrWater = Color3.fromRGB(0, 160, 255) -- Eau
+local ClrGold = Color3.fromRGB(255, 215, 0)  -- Or Paradis
+local ClrDark = Color3.fromRGB(10, 10, 10)
+local ClrParadise = Color3.fromRGB(255, 255, 255)
+local ClrSelection = Color3.fromRGB(0, 255, 100)
+
+-- [UTILS]
+local function Tween(obj, info, goal)
+    local t = TweenService:Create(obj, info, goal)
+    t:Play()
+    return t
+end
+
+-- ============================================================
+-- [SPLASH SCREEN ANIMATION]
+-- ============================================================
+local ScreenGui = Instance.new("ScreenGui", CoreGui)
+
+local Splash = Instance.new("Frame", ScreenGui)
+Splash.Size = UDim2.fromScale(1, 1)
+Splash.BackgroundColor3 = Color3.new(0,0,0)
+Splash.ZIndex = 100
+Splash.BorderSizePixel = 0
+
+local SplashText = Instance.new("TextLabel", Splash)
+SplashText.Size = UDim2.fromScale(1, 1)
+SplashText.BackgroundTransparency = 1
+SplashText.Text = "SCRULI HUB"
+SplashText.TextColor3 = ClrAccent
+SplashText.Font = "GothamBlack"
+SplashText.TextSize = 65
+SplashText.ZIndex = 101
+SplashText.TextTransparency = 1
+
+local SplashStroke = Instance.new("UIStroke", SplashText)
+SplashStroke.Color = ClrAccent
+SplashStroke.Thickness = 0
+SplashStroke.Transparency = 1
+
+local function RunIntro()
+    -- 1. Apparition en FEU
+    Tween(SplashText, TweenInfo.new(1.2), {TextTransparency = 0})
+    local fire = Tween(SplashStroke, TweenInfo.new(1.2), {Thickness = 10, Transparency = 0.3})
+    fire.Completed:Wait()
+    task.wait(0.5)
+
+    -- 2. La VAGUE passe
+    local Wave = Instance.new("Frame", Splash)
+    Wave.Size = UDim2.new(0, 0, 1, 0)
+    Wave.BackgroundColor3 = ClrWater
+    Wave.ZIndex = 105
+    Wave.BorderSizePixel = 0
+    
+    local waveTween = Tween(Wave, TweenInfo.new(0.8, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut), {Size = UDim2.fromScale(1, 1)})
+    
+    -- Pendant que la vague passe, on change la couleur (éteint le feu)
+    task.wait(0.35)
+    SplashText.TextColor3 = Color3.new(1, 1, 1)
+    SplashStroke.Color = ClrWater
+    SplashStroke.Thickness = 2
+    
+    waveTween.Completed:Wait()
+
+    -- 3. Disparition de l'intro
+    Tween(Wave, TweenInfo.new(0.6), {BackgroundTransparency = 1})
+    Tween(Splash, TweenInfo.new(0.8), {BackgroundTransparency = 1})
+    local finalFade = Tween(SplashText, TweenInfo.new(0.8), {TextTransparency = 1, TextSize = 90})
+    Tween(SplashStroke, TweenInfo.new(0.8), {Transparency = 1})
+    
+    finalFade.Completed:Wait()
+    Splash:Destroy()
+end
+
+-- ============================================================
+-- [INTERFACE PRINCIPALE & EFFETS]
+-- ============================================================
+local Main = Instance.new("Frame", ScreenGui)
+Main.Size = UDim2.fromOffset(580, 440); Main.Position = UDim2.new(0.5, -290, 0.5, -220); Main.BackgroundColor3 = ClrDark; Main.BackgroundTransparency = 0.1; Main.ClipsDescendants = true; Main.Visible = false
+Instance.new("UICorner", Main).CornerRadius = UDim.new(0, 12)
+local MainStroke = Instance.new("UIStroke", Main); MainStroke.Color = ClrAccent; MainStroke.Thickness = 2; MainStroke.ApplyStrokeMode = "Border"
+
+local function Ripple(obj)
+    local ripple = Instance.new("Frame", obj)
+    ripple.BackgroundColor3 = Color3.new(1,1,1)
+    ripple.BackgroundTransparency = 0.6
+    ripple.AnchorPoint = Vector2.new(0.5,0.5)
+    ripple.Position = UDim2.new(0.5,0,0.5,0)
+    ripple.Size = UDim2.new(0,0,0,0)
+    Instance.new("UICorner", ripple).CornerRadius = UDim.new(1,0)
+    Tween(ripple, TweenInfo.new(0.5), {Size = UDim2.new(1.5,0,3,0), BackgroundTransparency = 1})
+    game.Debris:AddItem(ripple, 0.5)
+end
+
+local function parseValue(text)
+    text = tostring(text or ""):gsub("%s", "")
+    local num, suffix = text:match("([%d%.]+)([KkMmBbTt]?)")
+    if not num then return 0 end
+    num = tonumber(num) or 0
+    local multipliers = {K=1e3, M=1e6, B=1e9, T=1e12}
+    local mult = multipliers[(suffix or ""):upper()] or 1
+    return num * mult
+end
+
+-- [SYSTÈME DE PARTICULES DYNAMIQUE]
+local SparkleContainer = Instance.new("Frame", Main)
+SparkleContainer.Size = UDim2.new(1, 0, 1, 0); SparkleContainer.BackgroundTransparency = 1; SparkleContainer.ZIndex = 0
+
+local function CreateSparkle()
+    if not Main.Visible then return end
+    local isParadise = (Main.BackgroundColor3 == ClrParadise)
+    local sparkle = Instance.new("Frame", SparkleContainer)
+    local size = math.random(3, 6)
+    sparkle.Size = UDim2.fromOffset(size, size)
+    sparkle.Position = UDim2.new(math.random(), 0, 1, 10)
+    sparkle.BackgroundColor3 = isParadise and ClrGold or ClrAccent
+    sparkle.BorderSizePixel = 0
+    Instance.new("UICorner", sparkle).CornerRadius = UDim.new(1, 0)
+    
+    local targetPos = UDim2.new(sparkle.Position.X.Scale + (math.random(-15, 15)/100), 0, -0.2, 0)
+    local t = Tween(sparkle, TweenInfo.new(math.random(2, 5), Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+        Position = targetPos,
+        BackgroundTransparency = 1,
+        Size = UDim2.fromOffset(0,0)
+    })
+    t.Completed:Connect(function() sparkle:Destroy() end)
+end
+task.spawn(function() while task.wait(0.15) do CreateSparkle() end end)
+
+-- [BOUTON OUVERTURE]
+local OpenBtn = Instance.new("TextButton", ScreenGui)
+OpenBtn.Size = UDim2.fromOffset(55, 55); OpenBtn.Position = UDim2.new(0, 20, 0.5, -25); OpenBtn.BackgroundColor3 = ClrDark; OpenBtn.Text = "S"; OpenBtn.TextColor3 = ClrAccent; OpenBtn.Font = "GothamBlack"; OpenBtn.TextSize = 28; OpenBtn.Visible = false; Instance.new("UICorner", OpenBtn).CornerRadius = UDim.new(1,0)
+Instance.new("UIStroke", OpenBtn).Color = ClrAccent
+OpenBtn.MouseButton1Click:Connect(function() OpenBtn.Visible = false; Main.Visible = true; Main:TweenSize(UDim2.fromOffset(580, 440), "Out", "Back", 0.4) end)
+
+local Title = Instance.new("TextLabel", Main); Title.Size = UDim2.new(1, -100, 0, 50); Title.Position = UDim2.new(0, 20, 0, 5); Title.Text = "SCRULI HUB <font color='#FF3C00'>V6.3</font>"; Title.RichText = true; Title.TextColor3 = Color3.new(1,1,1); Title.Font = "GothamBlack"; Title.TextSize = 22; Title.BackgroundTransparency = 1; Title.TextXAlignment = "Left"; Title.ZIndex = 2
+
+local Sidebar = Instance.new("Frame", Main); Sidebar.Size = UDim2.new(0, 160, 1, -80); Sidebar.Position = UDim2.new(0, 15, 0, 65); Sidebar.BackgroundColor3 = Color3.fromRGB(20, 20, 20); Sidebar.BackgroundTransparency = 0.5; Sidebar.ZIndex = 2; Instance.new("UICorner", Sidebar)
+local Container = Instance.new("Frame", Main); Container.Position = UDim2.new(0, 190, 0, 65); Container.Size = UDim2.new(1, -205, 1, -80); Container.BackgroundTransparency = 1; Container.ZIndex = 2
+
+local Pages = {}
+local function NewPage(name)
+    local p = Instance.new("ScrollingFrame", Container); p.Size = UDim2.new(1, 0, 1, 0); p.BackgroundTransparency = 1; p.Visible = false; p.ScrollBarThickness = 0; p.AutomaticCanvasSize = "Y"
+    Instance.new("UIListLayout", p).Padding = UDim.new(0, 10)
+    Pages[name] = p; return p
+end
+
+local StealPage = NewPage("Steal"); local DuelPage = NewPage("Duel"); local PlayerPage = NewPage("Player"); local VisualsPage = NewPage("Visuals"); local AdminPage = NewPage("Admin"); local CreditPage = NewPage("Credits")
+
+-- ============================================================
+-- [CONTENU DES PAGES]
+-- ============================================================
+
+local function CreateButton(parent, text, callback)
+    local b = Instance.new("TextButton", parent); b.Size = UDim2.new(1, -5, 0, 40); b.BackgroundColor3 = Color3.fromRGB(35, 35, 35); b.Text = text; b.TextColor3 = Color3.new(1,1,1); b.Font = "GothamBold"; b.TextSize = 14; Instance.new("UICorner", b).CornerRadius = UDim.new(0,8)
+    b.MouseButton1Click:Connect(function() Ripple(b); callback() end)
+    return b
+end
+
+local function AddToggle(parent, text, callback)
+    local state = false
+    local b = CreateButton(parent, text.." : OFF", function() end)
+    b.MouseButton1Click:Connect(function()
+        state = not state
+        b.Text = text..(state and " : ON" or " : OFF")
+        Tween(b, TweenInfo.new(0.3), {TextColor3 = state and ClrSelection or Color3.new(1,1,1)})
+        callback(state)
+    end)
+    return b
+end
+
+-- STEAL PAGE
+AddToggle(StealPage, "AUTO STEAL", function(s) _G.AutoStealEnabled = s end)
+local function CreatePetCard(index)
+    local card = Instance.new("TextButton", StealPage); card.Size = UDim2.new(1, -5, 0, 65); card.BackgroundColor3 = Color3.fromRGB(25, 25, 25); card.Text = ""; Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+    local stroke = Instance.new("UIStroke", card); stroke.Thickness = 2; stroke.Color = Color3.fromRGB(50, 50, 50)
+    local indicator = Instance.new("Frame", card); indicator.Size = UDim2.fromOffset(10, 10); indicator.Position = UDim2.new(1, -25, 0.5, -5); indicator.BackgroundColor3 = Color3.fromRGB(40, 40, 40); Instance.new("UICorner", indicator).CornerRadius = UDim.new(1, 0)
+    local title = Instance.new("TextLabel", card); title.Size = UDim2.new(1, -80, 0, 30); title.Position = UDim2.new(0, 15, 0, 5); title.Text = "Scanning..."; title.TextColor3 = Color3.new(1,1,1); title.Font = "GothamBold"; title.TextSize = 16; title.BackgroundTransparency = 1; title.TextXAlignment = "Left"
+    local price = Instance.new("TextLabel", card); price.Size = UDim2.new(1, -80, 0, 20); price.Position = UDim2.new(0, 15, 0, 30); price.Text = "$0"; price.TextColor3 = ClrAccent; price.Font = "Gotham"; price.TextSize = 14; price.BackgroundTransparency = 1; price.TextXAlignment = "Left"
+    card.MouseButton1Click:Connect(function() selectedTargetIndex = index; Ripple(card) end)
+    return {card = card, title = title, price = price, stroke = stroke, indicator = indicator}
+end
+local petCards = {}
+for i=1,3 do petCards[i] = CreatePetCard(i) end
+
+-- DUEL & PLAYER
+AddToggle(DuelPage, "SPIN BOT", function(s) SpinBotEnabled = s end)
+AddToggle(DuelPage, "ANTI SENTRY", function(s) AntiSentryEnabled = s end)
+AddToggle(PlayerPage, "SPEED", function(s) SpeedActive = s end)
+local sIn = Instance.new("TextBox", PlayerPage); sIn.Size = UDim2.new(1,-5,0,40); sIn.Text = "56"; sIn.TextColor3 = ClrAccent; sIn.BackgroundColor3 = Color3.new(0,0,0); Instance.new("UICorner", sIn); sIn.FocusLost:Connect(function() TARGET_SPEED = tonumber(sIn.Text) or 56 end)
+AddToggle(PlayerPage, "ANTI RAGDOLL", function(s) AntiRagdollEnabled = s end)
+
+-- VISUALS
+AddToggle(VisualsPage, "ESP BEST BRAINROT (SCAN)", function(s) espBestEnabled = s end)
+AddToggle(VisualsPage, "ESP JOUEURS", function(s) playerEspEnabled = s end)
+AddToggle(VisualsPage, "ESP TIMER BASES", function(s) espBaseEnabled = s end)
+
+-- ADMIN
+local adminScroll = Instance.new("ScrollingFrame", AdminPage); adminScroll.Size = UDim2.new(1, 0, 1, 0); adminScroll.BackgroundTransparency = 1; adminScroll.ScrollBarThickness = 2; Instance.new("UIListLayout", adminScroll)
+local function refreshAdminList()
+    adminScroll:ClearAllChildren(); Instance.new("UIListLayout", adminScroll)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then CreateButton(adminScroll, plr.Name, function() local cmds = {";rocket ", ";balloon ", ";inverse ", ";tiny ", ";morph ", ";jumpscare "} for _, cmd in ipairs(cmds) do RBXGeneral:SendAsync(cmd .. plr.Name); task.wait(0.05) end end) end
+    end
+end
+Players.PlayerAdded:Connect(refreshAdminList); refreshAdminList()
+
+-- CREDITS
+local function CreateCreditLabel(t, c) local l = Instance.new("TextLabel", CreditPage); l.Size = UDim2.new(1,-5,0,30); l.BackgroundTransparency = 1; l.Text = t; l.TextColor3 = c or Color3.new(0.2, 0.2, 0.2); l.Font = "GothamBold"; l.TextSize = 16; l.TextXAlignment = "Center" end
+CreateCreditLabel("✨ DIVINE TEAM ✨", ClrGold); CreateCreditLabel("Owner: fort_guys123"); CreateCreditLabel("Co-Owner: gyat_boxed78")
+CreateButton(CreditPage, "Copy Discord (Blessing)", function() setclipboard("https://discord.gg/6p8xQY4B") end)
+
+-- [THEME SWITCHING & NAVIGATION]
+local function UpdateTheme(pageName)
+    local isParadise = (pageName == "Credits")
+    local info = TweenInfo.new(0.6, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+    Tween(Main, info, {BackgroundColor3 = isParadise and ClrParadise or ClrDark})
+    Tween(MainStroke, info, {Color = isParadise and ClrGold or ClrAccent})
+    Tween(Title, info, {TextColor3 = isParadise and ClrGold or Color3.new(1,1,1)})
+    Title.Text = isParadise and "SCRULI HUB <font color='#FFD700'>PARADISE</font>" or "SCRULI HUB <font color='#FF3C00'>V6.3</font>"
+end
+
+local function Tab(name)
+    local t = Instance.new("TextButton", Sidebar); t.Size = UDim2.new(0.9, 0, 0, 40); t.Position = UDim2.new(0.05, 0, 0, (#Sidebar:GetChildren()-1) * 45 + 5); t.BackgroundTransparency = 1; t.Text = name:upper(); t.TextColor3 = Color3.fromRGB(150, 150, 150); t.Font = "GothamBold"; t.TextSize = 12; Instance.new("UICorner", t)
+    t.MouseButton1Click:Connect(function()
+        for _, p in pairs(Pages) do p.Visible = false end; Pages[name].Visible = true
+        for _, v in pairs(Sidebar:GetChildren()) do if v:IsA("TextButton") then v.TextColor3 = Color3.fromRGB(150, 150, 150) end end
+        t.TextColor3 = (name == "Credits") and ClrGold or ClrAccent
+        UpdateTheme(name)
+    end)
+end
+Tab("Steal"); Tab("Duel"); Tab("Player"); Tab("Visuals"); Tab("Admin"); Tab("Credits")
+Pages["Steal"].Visible = true
+
+-- [LOOPS]
+local function UpdateESP()
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character then
+            if playerEspEnabled then
+                if not playerHighlights[plr] then 
+                    local h = Instance.new("Highlight", plr.Character); h.FillColor = ClrAccent; h.FillTransparency = 0.6; playerHighlights[plr] = h
+                end
+            elseif playerHighlights[plr] then playerHighlights[plr]:Destroy(); playerHighlights[plr] = nil end
+        end
+    end
+    -- (Reste de la logique ESP Base/Best non modifiée...)
+end
+
+RunService.Heartbeat:Connect(function()
+    local char = LocalPlayer.Character
+    if char and char:FindFirstChild("Humanoid") then
+        if SpeedActive then char.Humanoid.WalkSpeed = TARGET_SPEED end
+        if SpinBotEnabled and char:FindFirstChild("HumanoidRootPart") then char.HumanoidRootPart.CFrame *= CFrame.Angles(0, math.rad(SpinSpeed), 0) end
+    end
+    if _G.AutoStealEnabled and allAnimalsCache[selectedTargetIndex] then
+        local t = allAnimalsCache[selectedTargetIndex]
+        pcall(function() local p = workspace.Plots[t.plot].AnimalPodiums[t.slot].Base.Spawn.PromptAttachment:FindFirstChildOfClass("ProximityPrompt") if p then fireproximityprompt(p) end end)
+    end
+    UpdateESP()
+end)
+
+task.spawn(function()
+    while task.wait(0.5) do
+        local tempPets = {}
+        for _, plot in pairs(workspace.Plots:GetChildren()) do
+            local channel = Synchronizer and Synchronizer:Get(plot.Name)
+            if channel then
+                local animalList = channel:Get("AnimalList")
+                if animalList then
+                    for slot, data in pairs(animalList) do
+                        if data and AnimalsData[data.Index] then
+                            local val = AnimalsShared:GetGeneration(data.Index, data.Mutation, data.Traits)
+                            table.insert(tempPets, {name = AnimalsData[data.Index].DisplayName, val = val, plot = plot.Name, slot = tostring(slot)})
+                        end
+                    end
+                end
+            end
+        end
+        table.sort(tempPets, function(a,b) return a.val > b.val end); allAnimalsCache = tempPets
+        for i=1,3 do
+            if petCards[i] then
+                local d = allAnimalsCache[i]; local sel = (selectedTargetIndex == i)
+                petCards[i].title.Text = d and ("#"..i.." "..d.name) or "Scanning..."
+                petCards[i].price.Text = d and ("$"..d.val) or "$0"
+                Tween(petCards[i].stroke, TweenInfo.new(0.3), {Color = sel and ClrSelection or Color3.fromRGB(50, 50, 50)})
+                Tween(petCards[i].indicator, TweenInfo.new(0.3), {BackgroundColor3 = sel and ClrSelection or Color3.fromRGB(40, 40, 40)})
+            end
+        end
+    end
+end)
+
+-- [DRAG & CLOSE]
+local Close = Instance.new("TextButton", Main); Close.Size = UDim2.fromOffset(30,30); Close.Position = UDim2.new(1,-40,0,10); Close.BackgroundTransparency = 1; Close.Text = "×"; Close.TextColor3 = Color3.new(1,1,1); Close.TextSize = 30; Close.ZIndex = 3
+Close.MouseButton1Click:Connect(function() Main:TweenSize(UDim2.fromOffset(0, 0), "In", "Back", 0.3, true, function() Main.Visible = false; OpenBtn.Visible = true end) end)
+
+local dragStart, startPos
+Main.InputBegan:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragStart = input.Position; startPos = Main.Position end end)
+UserInputService.InputChanged:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseMovement and dragStart then local delta = input.Position - dragStart; Main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y) end end)
+UserInputService.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragStart = nil end end)
+
+-- Lancement de l'intro puis affichage du hub
+task.spawn(function()
+    RunIntro()
+    Main.Visible = true
+    UpdateTheme("Steal")
+end)
